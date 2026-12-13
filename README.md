@@ -8,17 +8,26 @@ In [commitizen](https://github.com/commitizen/cz-cli) **v6.1.0**, an opt-in `run
 
 ## Try this mod
 
-Paste this into Claude Code on your Mac:
+**Where it works** (ModJolt 0.4.0-rc.1, adding this mod as someone else's code):
+
+| System | This mod | How we know |
+|---|---|---|
+| macOS (Apple silicon) | Supported | No browser checks. Its checks passed on the maintainers' Mac (2026-12-13). |
+| Linux | Not yet verified | This mod's checks have not been run on Linux yet. |
+
+Build notes: Node.js 22. pnpm: on macOS use pnpm 10 or 11 (pnpm 12 cannot install isolated). Builds the app before its checks.
+
+Paste this into Claude Code on your Mac (on Linux this mod is not yet verified):
 
 ```text
-Give me commitizen/cz-cli with this exact mod: https://github.com/modjolt/cz-cli-hook-first/tree/3395cdecd89916a32986fca95340e5d52e083802/hook-first and nothing else. If ModJolt is not installed, get it only from its official release https://github.com/modjolt/modjolt/releases/tag/v0.3.0-rc.23 and, before installing, verify the release and asset attestations with gh and check that the archive's SHA-256 is d61b5f0a4ea73868d3a0e43f57cf1e1f7023357aa31bf9c51152476cabd07a4c. Use a fresh copy of the commitizen version the mod names. Show me what the mods change and stop for my own approval before any third-party code runs. Then open the working app. Stop if any verification fails.
+Give me commitizen/cz-cli with this exact mod: https://github.com/modjolt/cz-cli-hook-first/tree/3395cdecd89916a32986fca95340e5d52e083802/hook-first and nothing else. If ModJolt is not installed, get it only from its official release https://github.com/modjolt/modjolt/releases/tag/v0.4.0-rc.1 and, before installing, verify the release and asset attestations with gh and check that the archive's SHA-256 is ce634a1ccf8fe24f611f7719ccd7f0e2aaa92688e7106f193592376042c61cb3. Use a fresh copy of the commitizen version the mod names. Show me what the mods change and stop for my own approval before any third-party code runs. Then open the working app. Stop if any verification fails.
 ```
 
 This link is pinned to one exact version (commit `3395cdecd89916a32986fca95340e5d52e083802`); this page can change, the pinned files can't.
 
 **Before you paste it:**
 - Check that the ModJolt link in it really is `github.com/modjolt/modjolt`. An attestation shows the file came from that release; it doesn't make the code safe.
-- It needs Claude Code on an Apple-silicon Mac, Node.js 22, git, the GitHub CLI (`gh`) signed in to any GitHub account (to verify the release), Google Chrome and a few GB free ([full list](https://github.com/modjolt/modjolt/blob/main/docs/QUICKSTART.md)).
+- It needs Claude Code on macOS (Apple silicon) or Linux ([see PLATFORMS](https://github.com/modjolt/modjolt/blob/main/docs/PLATFORMS.md)), Node.js 22, git, the GitHub CLI (`gh`) signed in to any GitHub account (to verify the release), on Linux also bubblewrap, and a few GB free ([full list](https://github.com/modjolt/modjolt/blob/main/docs/QUICKSTART.md)).
 - Use a test setup: the customised app runs with your own rights, and undo restores code, not data.
 
 **What it does and doesn't do:** With `"runPreCommitHookFirst": true` in the commitizen config, `git cz` runs the pre-commit hook first through `git hook run` (core.hooksPath and husky work). A failing hook stops it before any question, with the hook's output and no commit. A passing hook is followed by the prompt, the commit-msg hook on the message, and a commit with `--no-verify`, so pre-commit runs once and commit-msg still runs. With -a, --include, --only, --patch, --interactive, paths or git older than 2.36 it keeps the stock order and says so; commit-msg runs before prepare-commit-msg. Checked with real `git cz` runs in temporary repositories (failing and passing hooks, failing commit-msg, core.hooksPath, --no-verify, -a); a guard keeps 16 runs byte-identical to stock without the option. cz-cli's test suite gives the same results as stock (6 network-bound init tests fail on both), with 40 new tests. It answers [cz-cli#604](https://github.com/commitizen/cz-cli/issues/604).
