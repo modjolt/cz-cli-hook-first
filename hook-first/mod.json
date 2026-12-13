@@ -1,7 +1,7 @@
 {
   "apexMod": 2,
   "minEngine": "0.1.0",
-  "madeWith": "0.3.0-rc.23",
+  "madeWith": "0.4.0-rc.2",
   "id": "hook-first",
   "title": "Run the pre-commit hook before the commitizen prompt, so a failing hook never throws away your message",
   "author": "ModJolt",
@@ -45,13 +45,13 @@
     "on": {
       "version": "v6.1.0",
       "commit": "5f4b3ad3902ba9c1ae569217f41c95bd66bce5a1",
-      "os": "darwin-arm64",
-      "node": "22.22.1",
+      "os": "linux-arm64",
+      "node": "24.24.0",
       "date": "2026-12-13"
     }
   },
   "setup": {
-    "install": "HUSKY=0 pnpm install --frozen-lockfile --config.runtime-on-fail=warn",
+    "install": "pnpm install --frozen-lockfile",
     "test": "GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com node_modules/.bin/mocha --require @babel/register --reporter spec 'test/tests/*.js' --ignore test/tests/index.js --ignore test/tests/init.js --ignore test/tests/commit.js --ignore test/tests/adapter.js",
     "hints": [
       "package.json has a build script (babel src --out-dir dist). If the app must be built before it runs: modjolt config build \"npm run build\""
