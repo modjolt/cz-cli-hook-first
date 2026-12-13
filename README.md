@@ -13,7 +13,7 @@ In [commitizen](https://github.com/commitizen/cz-cli) **v6.1.0**, an opt-in `run
 | System | This mod | How we know |
 |---|---|---|
 | macOS (Apple silicon) | Not yet verified | For someone else's code, ModJolt installs only with a plain lock-file command, and this mod records `HUSKY=0 pnpm install --frozen-lockfile --config.runtime-on-fail=warn`; being re-tested. |
-| Linux | Not yet verified | This mod's checks have not been run on Linux yet. |
+| Linux | Not yet verified | Tried by the maintainers, not verified yet: 0.4.0-rc.2's isolated install refuses its recorded install command (env prefix and extra pnpm flag), so the Debian 13 VM run stopped before its checks. |
 
 Build notes: Node.js 22. pnpm: on macOS use pnpm 10 or 11 (pnpm 12 cannot install isolated). Builds the app before its checks.
 
