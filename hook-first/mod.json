@@ -1,0 +1,63 @@
+{
+  "apexMod": 2,
+  "minEngine": "0.1.0",
+  "madeWith": "0.3.0-rc.23",
+  "id": "hook-first",
+  "title": "Run the pre-commit hook before the commitizen prompt, so a failing hook never throws away your message",
+  "author": "ModJolt",
+  "app": "commitizen/cz-cli",
+  "upstream": "https://github.com/commitizen/cz-cli.git",
+  "base": {
+    "ref": "v6.1.0",
+    "sha": "5f4b3ad3902ba9c1ae569217f41c95bd66bce5a1"
+  },
+  "requires": [],
+  "checks": [
+    {
+      "name": "hook-runs-first",
+      "run": "node \"$MODJOLT_CHECKS/hooks.mjs\" first"
+    },
+    {
+      "name": "stock-unchanged",
+      "run": "node \"$MODJOLT_CHECKS/hooks.mjs\" unchanged"
+    }
+  ],
+  "files": [
+    "README.md",
+    "src/cli/strategies/git-cz.js",
+    "src/commitizen/commit.js",
+    "src/git/commit.js",
+    "src/git/hook.js",
+    "test/tests/hook-first.js",
+    "test/tests/index.js"
+  ],
+  "guards": [
+    "stock-unchanged"
+  ],
+  "evidence": {
+    "state": "verified",
+    "proven": [
+      "hook-runs-first"
+    ],
+    "guards": [
+      "stock-unchanged"
+    ],
+    "on": {
+      "version": "v6.1.0",
+      "commit": "5f4b3ad3902ba9c1ae569217f41c95bd66bce5a1",
+      "os": "darwin-arm64",
+      "node": "22.22.1",
+      "date": "2026-12-13"
+    }
+  },
+  "setup": {
+    "install": "HUSKY=0 pnpm install --frozen-lockfile --config.runtime-on-fail=warn",
+    "test": "GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com node_modules/.bin/mocha --require @babel/register --reporter spec 'test/tests/*.js' --ignore test/tests/index.js --ignore test/tests/init.js --ignore test/tests/commit.js --ignore test/tests/adapter.js",
+    "hints": [
+      "package.json has a build script (babel src --out-dir dist). If the app must be built before it runs: modjolt config build \"npm run build\""
+    ],
+    "run": "cd \"$OLDPWD\" && node \"$MODJOLT_T/bin/git-cz\"",
+    "build": "node_modules/.bin/babel src --out-dir dist"
+  },
+  "hash": "71d802eb47962d5669557181bffce485ddfc6c607f1966630154edd53803ac9e"
+}

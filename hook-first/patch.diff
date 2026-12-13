@@ -1,0 +1,666 @@
+diff --git a/README.md b/README.md
+index 3599b9e8fb12724aaa6cb4ff81ffe7ccac623cf7..b80769c33cc8c35283e9fa598ba19b162b1039f8 100644
+--- a/README.md
++++ b/README.md
+@@ -395,6 +395,25 @@ It is important to note that if you are running `cz` from an npm script (let's s
+ 
+ Note that the last two options **do not** require you to pass `--` before the args but the first **does**.
+ 
++## Running the pre-commit hook before the prompt
++
++By default `git cz` asks for the commit message first, and git runs your `pre-commit` hook when it makes the commit. If the hook fails (a linter or tests), the message you just wrote is not committed (`git cz --retry` can reuse it). To run the hook *before* the prompt instead, set `runPreCommitHookFirst` in your commitizen config:
++
++```json
++{
++  "path": "cz-conventional-changelog",
++  "runPreCommitHookFirst": true
++}
++```
++
++With it, `git cz` runs the `pre-commit` hook first (with `git hook run`, so `core.hooksPath` and husky work too). If the hook fails, `git cz` stops with the hook's output before asking anything, and nothing is committed. If it passes, `git cz` asks for the message, runs the `commit-msg` hook on it, and commits with `--no-verify` so `pre-commit` doesn't run twice. Other hooks run as usual.
++
++- It needs git 2.36 or newer.
++- It is not used with `-a`, `--include`, `--only`, `--patch`, `--interactive` or paths, which stage files when the commit is made: then the hook runs at commit time, as before, and `git cz` says so. Give options that take a value as `--option=value` (for example `--author=...`).
++- If the staged files change while you answer the prompt, git runs the hook again when it commits.
++- The `commit-msg` hook runs before `prepare-commit-msg`, not after it.
++- `--no-verify` still skips the hooks, and `--hook` mode and `--retry` work as before.
++
+ ## Commitizen for project maintainers
+ 
+ As a project maintainer, making your repo Commitizen friendly allows you to select pre-existing commit message conventions or to create your own custom commit message convention. When a contributor to your repo uses Commitizen, they will be prompted for the correct fields at commit time.
+diff --git a/src/cli/strategies/git-cz.js b/src/cli/strategies/git-cz.js
+index b7ddd34f639fcf8cd72cb9d99b5ce70280649fa2..d10262e5d0922caf7f7cde749f3ba3526976b93a 100644
+--- a/src/cli/strategies/git-cz.js
++++ b/src/cli/strategies/git-cz.js
+@@ -61,7 +61,9 @@ function gitCz (rawGitArgs, environment, adapterConfig) {
+       emitData: true,
+       quiet: false,
+       retryLastCommit,
+-      hookMode
++      hookMode,
++      // In --hook mode git already ran the pre-commit hook.
++      ...(adapterConfig.runPreCommitHookFirst === true && !hookMode ? { runPreCommitHookFirst: true } : {})
+     }, function (error) {
+       if (error) {
+         throw error;
+diff --git a/src/commitizen/commit.js b/src/commitizen/commit.js
+index dc84b58c8fef99d7dd48ea5c75d037a1a77cfafa..9406859ea2080392bbe865aa1609bc85f434bc4c 100644
+--- a/src/commitizen/commit.js
++++ b/src/commitizen/commit.js
+@@ -3,6 +3,7 @@ import path from 'node:path';
+ import cacheDir from 'cachedir';
+ import { mkdir } from 'node:fs';
+ import { commit as gitCommit } from '../git';
++import { runHook, canRunPreCommitHookFirst, indexTree } from '../git/hook';
+ import * as cache from './cache';
+ 
+ export default commit;
+@@ -42,27 +43,55 @@ function commit (inquirer, repoPath, prompter, options, done) {
+         } = cache.getCacheValueSync(cachePath, repoPath);
+         dispatchGitCommit(repoPath, retryTemplate, retryOptions, retryOverrideOptions, done);
+ 
+-      } else {
+-        // Get user input -- side effect that is hard to test
+-        prompter(inquirer, function (error, template, overrideOptions) {
+-          // Allow adapters to error out
+-          // (error: Error?, template: String, overrideOptions: Object)
+-          if (!(error instanceof Error)) {
+-            overrideOptions = template;
+-            template = error;
+-            error = null;
+-          }
++      } else if (options.runPreCommitHookFirst && canRunPreCommitHookFirst(repoPath, options.args)) {
+ 
++        // Run the pre-commit hook before asking for the message, so a failing
++        // hook doesn't throw away what the user typed.
++        runHook(repoPath, 'pre-commit', [], function (error) {
+           if (error) {
++            error.message += ' Fix what the hook reported and run the commit again.';
+             return done(error);
+           }
+-
+-          // We don't want to add retries to the cache, only actual commands
+-          cache.setCacheValueSync(cachePath, repoPath, { template, options, overrideOptions });
+-          dispatchGitCommit(repoPath, template, options, overrideOptions, done);
++          promptAndCommit(inquirer, repoPath, prompter, options, cachePath, indexTree(repoPath), done);
+         });
++
++      } else {
++        promptAndCommit(inquirer, repoPath, prompter, options, cachePath, null, done);
+       }
+     }
+   });
+ 
+ }
++
++/**
++ * Asks for the message, then commits. When the pre-commit hook already ran
++ * (preCommitTree is the tree it saw), git commit doesn't run it again, unless
++ * the staged files changed in the meantime.
++ */
++function promptAndCommit (inquirer, repoPath, prompter, options, cachePath, preCommitTree, done) {
++  // Get user input -- side effect that is hard to test
++  prompter(inquirer, function (error, template, overrideOptions) {
++    // Allow adapters to error out
++    // (error: Error?, template: String, overrideOptions: Object)
++    if (!(error instanceof Error)) {
++      overrideOptions = template;
++      template = error;
++      error = null;
++    }
++
++    if (error) {
++      return done(error);
++    }
++
++    // We don't want to add retries to the cache, only actual commands
++    cache.setCacheValueSync(cachePath, repoPath, { template, options, overrideOptions });
++    if (preCommitTree && indexTree(repoPath) === preCommitTree) {
++      dispatchGitCommit(repoPath, template, { ...options, preCommitHookRan: true }, overrideOptions, done);
++    } else {
++      if (preCommitTree) {
++        console.warn('The staged files changed since the pre-commit hook ran, so git runs it again.\n');
++      }
++      dispatchGitCommit(repoPath, template, options, overrideOptions, done);
++    }
++  });
++}
+diff --git a/src/git/commit.js b/src/git/commit.js
+index 96aabf2c872d0b58b7c0753ed99f33e0bacd232b..5d4642197455408371847da5a5a528ff26236fcb 100644
+--- a/src/git/commit.js
++++ b/src/git/commit.js
+@@ -2,10 +2,12 @@ import { execSync, spawn } from 'node:child_process';
+ 
+ import path from 'node:path';
+ 
+-import { writeFileSync, openSync, closeSync } from 'node:fs';
++import { writeFileSync, openSync, closeSync, rmSync } from 'node:fs';
+ 
+ import dedent from 'dedent';
+ 
++import { runHook } from './hook';
++
+ export { commit };
+ 
+ /**
+@@ -17,7 +19,9 @@ function commit (repoPath, message, options, done) {
+   // commit the file by spawning a git process, unless the --hook
+   // option was provided. in that case, write the commit message into
+   // the .git/COMMIT_EDITMSG file
+-  if (!options.hookMode) {
++  if (!options.hookMode && options.preCommitHookRan) {
++    commitAfterPreCommitHook(repoPath, message, options, done);
++  } else if (!options.hookMode) {
+     let args = ['commit', '-m', dedent(message), ...(options.args || [])];
+     let child = spawn('git', args, {
+       cwd: repoPath,
+@@ -84,3 +88,49 @@ function commit (repoPath, message, options, done) {
+     }
+   }
+ }
++
++/**
++ * The pre-commit hook already ran before the prompt (runPreCommitHookFirst).
++ * Runs the commit-msg hook on the message, then commits with --no-verify so
++ * git doesn't run pre-commit a second time. Other hooks (prepare-commit-msg,
++ * post-commit) still run as git runs them.
++ */
++function commitAfterPreCommitHook (repoPath, message, options, done) {
++  const gitDirPath = execSync(
++    'git rev-parse --absolute-git-dir',
++    { cwd: repoPath, encoding: 'utf8' },
++  ).trim();
++  const messagePath = path.join(gitDirPath, 'CZ_COMMIT_EDITMSG');
++  writeFileSync(messagePath, dedent(message));
++
++  const finish = function (error) {
++    rmSync(messagePath, { force: true });
++    done(error);
++  };
++
++  runHook(repoPath, 'commit-msg', [messagePath], function (error) {
++    if (error) {
++      return finish(error);
++    }
++    let args = ['commit', '--no-verify', '-F', messagePath, ...(options.args || [])];
++    let child = spawn('git', args, {
++      cwd: repoPath,
++      stdio: options.quiet ? 'ignore' : 'inherit'
++    });
++    let called = false;
++    child.on('error', function (err) {
++      if (called) return;
++      called = true;
++      finish(err);
++    });
++    child.on('exit', function (code, signal) {
++      if (called) return;
++      called = true;
++      if (code) {
++        finish(Object.assign(new Error(`git exited with error code ${code}`), { code, signal }));
++      } else {
++        finish(null);
++      }
++    });
++  });
++}
+diff --git a/src/git/hook.js b/src/git/hook.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..43707724089cfd13d8c27ee0719bdc67905528e9
+--- /dev/null
++++ b/src/git/hook.js
+@@ -0,0 +1,86 @@
++import { execFileSync, spawn } from 'node:child_process';
++
++export { runHook, canRunPreCommitHookFirst, indexTree };
++
++// git hook run (which also honours core.hooksPath) was added in git 2.36.
++const MIN_GIT = [2, 36];
++
++// git commit options that stage files when the commit is made, so a
++// pre-commit hook run before the prompt would not see them.
++const STAGING_OPTIONS = ['--all', '--include', '--only', '--patch', '--interactive'];
++const STAGING_SHORT_FLAGS = /[aiop]/;
++
++/**
++ * Runs one git hook (as `git hook run --ignore-missing`), with its output
++ * shown to the user. Calls back with an error when the hook fails.
++ */
++function runHook (repoPath, name, hookArgs, done) {
++  let args = ['hook', 'run', '--ignore-missing', name];
++  if (hookArgs.length) {
++    args.push('--', ...hookArgs);
++  }
++  let child = spawn('git', args, {
++    cwd: repoPath,
++    stdio: ['ignore', 'inherit', 'inherit']
++  });
++  let called = false;
++  child.on('error', function (err) {
++    if (called) return;
++    called = true;
++    done(err);
++  });
++  child.on('exit', function (code, signal) {
++    if (called) return;
++    called = true;
++    if (code || signal) {
++      done(Object.assign(new Error(`The ${name} hook failed (${code ? `exit code ${code}` : signal}), so nothing was committed.`), { code, signal }));
++    } else {
++      done(null);
++    }
++  });
++}
++
++/**
++ * Decides whether the pre-commit hook can run before the prompt for these
++ * `git commit` arguments. Returns false, after saying why, when it can't;
++ * git then runs the hook when the commit is made, as usual.
++ */
++function canRunPreCommitHookFirst (repoPath, gitArgs) {
++  let args = gitArgs || [];
++
++  // The user asked git to skip the hooks.
++  if (args.includes('--no-verify') || args.some((arg) => /^-[a-zA-Z]*n[a-zA-Z]*$/.test(arg))) {
++    return false;
++  }
++
++  if (args.some((arg) => STAGING_OPTIONS.includes(arg) || !arg.startsWith('-') || (/^-[a-zA-Z]+$/.test(arg) && STAGING_SHORT_FLAGS.test(arg)))) {
++    console.warn('runPreCommitHookFirst is not used with -a, --include, --only, --patch, --interactive or paths: the pre-commit hook runs when the commit is made, as usual.\n');
++    return false;
++  }
++
++  let version;
++  try {
++    version = execFileSync('git', ['version'], { cwd: repoPath, encoding: 'utf8' });
++  } catch (e) {
++    version = '';
++  }
++  let match = /(\d+)\.(\d+)/.exec(version);
++  if (!match || Number(match[1]) < MIN_GIT[0] || (Number(match[1]) === MIN_GIT[0] && Number(match[2]) < MIN_GIT[1])) {
++    console.warn(`runPreCommitHookFirst needs git ${MIN_GIT.join('.')} or newer: the pre-commit hook runs when the commit is made, as usual.\n`);
++    return false;
++  }
++
++  return true;
++}
++
++/**
++ * The tree the staging area would commit, or null when git can't write it
++ * (for example during a merge with conflicts).
++ */
++function indexTree (repoPath) {
++  try {
++    return execFileSync('git', ['write-tree'], { cwd: repoPath, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
++  } catch (e) {
++    return null;
++  }
++}
+diff --git a/test/tests/hook-first.js b/test/tests/hook-first.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..4f819c003ef2254fb7403a12316544f5a5ec584e
+--- /dev/null
++++ b/test/tests/hook-first.js
+@@ -0,0 +1,350 @@
++import { EventEmitter } from 'node:events';
++import path from 'node:path';
++import { expect } from 'chai';
++import proxyquire from 'proxyquire';
++import sinon from 'sinon';
++
++describe('runPreCommitHookFirst', () => {
++
++  describe('git/hook', () => {
++    let child, spawn, execFileSync, warnStub, hook;
++
++    beforeEach(() => {
++      child = new EventEmitter();
++      spawn = sinon.stub().returns(child);
++      execFileSync = sinon.stub().returns('git version 2.47.1\n');
++      warnStub = sinon.stub(console, 'warn');
++      hook = proxyquire('../../src/git/hook', {
++        'node:child_process': { spawn, execFileSync }
++      });
++    });
++
++    afterEach(() => {
++      warnStub.restore();
++    });
++
++    describe('runHook', () => {
++      it('runs "git hook run --ignore-missing <name>" without stdin', () => {
++        hook.runHook('/repo', 'pre-commit', [], () => {});
++        const [cmd, args, opts] = spawn.args[0];
++        expect(cmd).to.equal('git');
++        expect(args).to.deep.equal(['hook', 'run', '--ignore-missing', 'pre-commit']);
++        expect(opts).to.deep.equal({ cwd: '/repo', stdio: ['ignore', 'inherit', 'inherit'] });
++      });
++
++      it('passes hook arguments after --', () => {
++        hook.runHook('/repo', 'commit-msg', ['/repo/.git/MSG'], () => {});
++        expect(spawn.args[0][1]).to.deep.equal(['hook', 'run', '--ignore-missing', 'commit-msg', '--', '/repo/.git/MSG']);
++      });
++
++      it('calls back with null when the hook passes', (done) => {
++        hook.runHook('/repo', 'pre-commit', [], (err) => {
++          expect(err).to.equal(null);
++          done();
++        });
++        child.emit('exit', 0, null);
++      });
++
++      it('calls back with an error naming the hook and exit code when it fails', (done) => {
++        hook.runHook('/repo', 'pre-commit', [], (err) => {
++          expect(err.message).to.equal('The pre-commit hook failed (exit code 1), so nothing was committed.');
++          expect(err.code).to.equal(1);
++          done();
++        });
++        child.emit('exit', 1, null);
++      });
++
++      it('reports a hook killed by a signal', (done) => {
++        hook.runHook('/repo', 'commit-msg', [], (err) => {
++          expect(err.message).to.match(/commit-msg hook failed \(SIGTERM\)/);
++          done();
++        });
++        child.emit('exit', null, 'SIGTERM');
++      });
++
++      it('calls back once when git cannot be started', () => {
++        const cb = sinon.spy();
++        hook.runHook('/repo', 'pre-commit', [], cb);
++        child.emit('error', new Error('spawn ENOENT'));
++        child.emit('error', new Error('again'));
++        child.emit('exit', 1, null);
++        expect(cb.calledOnce).to.equal(true);
++        expect(cb.args[0][0].message).to.equal('spawn ENOENT');
++      });
++    });
++
++    describe('canRunPreCommitHookFirst', () => {
++      it('is true for plain options', () => {
++        expect(hook.canRunPreCommitHookFirst('/repo', ['-s', '--allow-empty', '--author=A <a@example.com>'])).to.equal(true);
++        expect(hook.canRunPreCommitHookFirst('/repo', undefined)).to.equal(true);
++        expect(warnStub.called).to.equal(false);
++      });
++
++      it('is false, silently, when the user skips hooks', () => {
++        expect(hook.canRunPreCommitHookFirst('/repo', ['--no-verify'])).to.equal(false);
++        expect(hook.canRunPreCommitHookFirst('/repo', ['-n'])).to.equal(false);
++        expect(hook.canRunPreCommitHookFirst('/repo', ['-sn'])).to.equal(false);
++        expect(warnStub.called).to.equal(false);
++      });
++
++      for (const args of [['-a'], ['--all'], ['-sa'], ['-i'], ['--include'], ['-o'], ['--only'], ['-p'], ['--patch'], ['--interactive'], ['src/file.js']]) {
++        it(`is false, with a note, for ${args.join(' ')}`, () => {
++          expect(hook.canRunPreCommitHookFirst('/repo', args)).to.equal(false);
++          expect(warnStub.args[0][0]).to.match(/runPreCommitHookFirst is not used with -a/);
++        });
++      }
++
++      for (const version of ['git version 2.35.8\n', 'git version 1.9.0\n', 'not git\n']) {
++        it(`is false, with a note, for "${version.trim()}"`, () => {
++          execFileSync.returns(version);
++          expect(hook.canRunPreCommitHookFirst('/repo', [])).to.equal(false);
++          expect(warnStub.args[0][0]).to.match(/needs git 2\.36 or newer/);
++        });
++      }
++
++      it('accepts git 2.36 and 3.x', () => {
++        execFileSync.returns('git version 2.36.0\n');
++        expect(hook.canRunPreCommitHookFirst('/repo', [])).to.equal(true);
++        execFileSync.returns('git version 3.0.0\n');
++        expect(hook.canRunPreCommitHookFirst('/repo', [])).to.equal(true);
++      });
++
++      it('is false, with a note, when git version fails', () => {
++        execFileSync.throws(new Error('ENOENT'));
++        expect(hook.canRunPreCommitHookFirst('/repo', [])).to.equal(false);
++        expect(warnStub.args[0][0]).to.match(/needs git 2\.36/);
++      });
++    });
++
++    describe('indexTree', () => {
++      it('returns the tree git write-tree prints', () => {
++        execFileSync.returns('4b825dc642cb6eb9a060e54bf8d69288fbee4904\n');
++        expect(hook.indexTree('/repo')).to.equal('4b825dc642cb6eb9a060e54bf8d69288fbee4904');
++        expect(execFileSync.args[0][0]).to.equal('git');
++        expect(execFileSync.args[0][1]).to.deep.equal(['write-tree']);
++      });
++
++      it('returns null when git cannot write the tree', () => {
++        execFileSync.throws(new Error('unmerged entries'));
++        expect(hook.indexTree('/repo')).to.equal(null);
++      });
++    });
++  });
++
++  describe('commitizen/commit', () => {
++    let gitCommit, cache, runHook, canRun, indexTree, warnStub, load;
++
++    beforeEach(() => {
++      gitCommit = sinon.stub().callsArgWith(3, null);
++      cache = { getCacheValueSync: sinon.stub(), setCacheValueSync: sinon.stub() };
++      runHook = sinon.stub().callsArgWith(3, null);
++      canRun = sinon.stub().returns(true);
++      indexTree = sinon.stub().returns('tree1');
++      warnStub = sinon.stub(console, 'warn');
++      load = () => proxyquire('../../src/commitizen/commit', {
++        cachedir: () => '/cache/dir',
++        'node:fs': { mkdir: sinon.stub().callsArgWith(2, null) },
++        '../git': { commit: gitCommit },
++        '../git/hook': { runHook, canRunPreCommitHookFirst: canRun, indexTree },
++        './cache': cache
++      }).default;
++    });
++
++    afterEach(() => {
++      warnStub.restore();
++    });
++
++    it('stops before the prompt when the pre-commit hook fails', () => {
++      const failure = new Error('The pre-commit hook failed (exit code 1), so nothing was committed.');
++      runHook.callsArgWith(3, failure);
++      const prompter = sinon.spy();
++      const done = sinon.spy();
++
++      load()({}, '/repo', prompter, { runPreCommitHookFirst: true, args: [] }, done);
++
++      expect(runHook.args[0].slice(0, 3)).to.deep.equal(['/repo', 'pre-commit', []]);
++      expect(prompter.called).to.equal(false);
++      expect(gitCommit.called).to.equal(false);
++      expect(cache.setCacheValueSync.called).to.equal(false);
++      expect(done.args[0][0].message).to.equal('The pre-commit hook failed (exit code 1), so nothing was committed. Fix what the hook reported and run the commit again.');
++    });
++
++    it('runs the hook, then prompts, then commits telling git the hook already ran', () => {
++      const order = [];
++      runHook.resetBehavior();
++      runHook.callsFake((repo, name, args, cb) => { order.push('hook'); cb(null); });
++      const prompter = (inquirer, cb) => { order.push('prompt'); cb('feat: a thing'); };
++      const options = { runPreCommitHookFirst: true, args: [] };
++
++      load()({}, '/repo', prompter, options, () => {});
++
++      expect(order).to.deep.equal(['hook', 'prompt']);
++      expect(gitCommit.args[0][2]).to.deep.equal({ runPreCommitHookFirst: true, args: [], preCommitHookRan: true });
++      // --retry runs the hooks again: the cached options don't say they ran.
++      expect(cache.setCacheValueSync.args[0][2].options).to.equal(options);
++    });
++
++    it('lets git run the hook again when the staged files changed during the prompt', () => {
++      indexTree.onFirstCall().returns('tree1').onSecondCall().returns('tree2');
++
++      load()({}, '/repo', (inquirer, cb) => cb('feat: a thing'), { runPreCommitHookFirst: true, args: [] }, () => {});
++
++      expect(gitCommit.args[0][2]).to.deep.equal({ runPreCommitHookFirst: true, args: [] });
++      expect(warnStub.args[0][0]).to.match(/staged files changed since the pre-commit hook ran/);
++    });
++
++    it('lets git run the hook when the tree could not be read', () => {
++      indexTree.returns(null);
++
++      load()({}, '/repo', (inquirer, cb) => cb('feat: a thing'), { runPreCommitHookFirst: true, args: [] }, () => {});
++
++      expect(gitCommit.args[0][2]).to.not.have.property('preCommitHookRan');
++      expect(warnStub.called).to.equal(false);
++    });
++
++    it('keeps the stock order when the hook cannot run first', () => {
++      canRun.returns(false);
++
++      load()({}, '/repo', (inquirer, cb) => cb('feat: a thing'), { runPreCommitHookFirst: true, args: ['-a'] }, () => {});
++
++      expect(canRun.args[0]).to.deep.equal(['/repo', ['-a']]);
++      expect(runHook.called).to.equal(false);
++      expect(gitCommit.args[0][2]).to.not.have.property('preCommitHookRan');
++    });
++
++    it('does nothing new without the option', () => {
++      load()({}, '/repo', (inquirer, cb) => cb('feat: a thing'), { args: [] }, () => {});
++
++      expect(canRun.called).to.equal(false);
++      expect(runHook.called).to.equal(false);
++      expect(indexTree.called).to.equal(false);
++      expect(gitCommit.args[0][2]).to.deep.equal({ args: [] });
++    });
++  });
++
++  describe('git/commit after the pre-commit hook ran', () => {
++    let child, spawn, execSync, writeFileSync, rmSync, runHook, commit;
++    const gitDir = path.join('/repo', '.git');
++    const messagePath = path.join(gitDir, 'CZ_COMMIT_EDITMSG');
++
++    beforeEach(() => {
++      child = new EventEmitter();
++      spawn = sinon.stub().returns(child);
++      execSync = sinon.stub().returns(`${gitDir}\n`);
++      writeFileSync = sinon.stub();
++      rmSync = sinon.stub();
++      runHook = sinon.stub().callsArgWith(3, null);
++      commit = proxyquire('../../src/git/commit', {
++        'node:child_process': { spawn, execSync },
++        'node:fs': { writeFileSync, rmSync, openSync: sinon.stub(), closeSync: sinon.stub() },
++        './hook': { runHook }
++      }).commit;
++    });
++
++    it('runs commit-msg on the message file, then commits it with --no-verify', (done) => {
++      commit('/repo', '  feat: a thing  ', { preCommitHookRan: true, args: ['-s'], quiet: false }, (err) => {
++        expect(err).to.equal(null);
++        expect(writeFileSync.args[0]).to.deep.equal([messagePath, 'feat: a thing']);
++        expect(runHook.args[0].slice(0, 3)).to.deep.equal(['/repo', 'commit-msg', [messagePath]]);
++        const [cmd, args, opts] = spawn.args[0];
++        expect(cmd).to.equal('git');
++        expect(args).to.deep.equal(['commit', '--no-verify', '-F', messagePath, '-s']);
++        expect(opts).to.deep.equal({ cwd: '/repo', stdio: 'inherit' });
++        expect(rmSync.args[0]).to.deep.equal([messagePath, { force: true }]);
++        done();
++      });
++      child.emit('exit', 0, null);
++    });
++
++    it('does not commit when the commit-msg hook fails', (done) => {
++      const failure = new Error('The commit-msg hook failed (exit code 1), so nothing was committed.');
++      runHook.callsArgWith(3, failure);
++      commit('/repo', 'feat: a thing', { preCommitHookRan: true }, (err) => {
++        expect(err).to.equal(failure);
++        expect(spawn.called).to.equal(false);
++        expect(rmSync.calledOnce).to.equal(true);
++        done();
++      });
++    });
++
++    it('reports a failing git commit and still removes the message file', (done) => {
++      commit('/repo', 'msg', { preCommitHookRan: true, quiet: true }, (err) => {
++        expect(err.message).to.equal('git exited with error code 1');
++        expect(err.code).to.equal(1);
++        expect(spawn.args[0][1]).to.deep.equal(['commit', '--no-verify', '-F', messagePath]);
++        expect(spawn.args[0][2].stdio).to.equal('ignore');
++        expect(rmSync.calledOnce).to.equal(true);
++        done();
++      });
++      child.emit('exit', 1, null);
++    });
++
++    it('calls back once when git cannot be started', () => {
++      const cb = sinon.spy();
++      commit('/repo', 'msg', { preCommitHookRan: true }, cb);
++      child.emit('error', new Error('spawn ENOENT'));
++      child.emit('error', new Error('again'));
++      child.emit('exit', 1, null);
++      expect(cb.calledOnce).to.equal(true);
++      expect(cb.args[0][0].message).to.equal('spawn ENOENT');
++    });
++
++    it('keeps the --hook mode path when both are set', () => {
++      commit('/repo', 'msg', { preCommitHookRan: true, hookMode: true }, () => {});
++      expect(runHook.called).to.equal(false);
++      expect(spawn.called).to.equal(false);
++    });
++  });
++
++  describe('strategies/git-cz', () => {
++    let commit, load, logStub;
++
++    beforeEach(() => {
++      logStub = sinon.stub(console, 'log');
++      commit = sinon.spy();
++      load = (hook) => proxyquire('../../src/cli/strategies/git-cz', {
++        '../parsers': {
++          gitCz: { parse: sinon.stub().returnsArg(0) },
++          commitizen: { parse: sinon.stub().returns(hook ? { hook: true } : {}) }
++        },
++        '../../commitizen': {
++          commit,
++          staging: { isClean: sinon.stub().callsArgWith(1, null, false) },
++          adapter: {
++            getPrompter: sinon.stub().returns(() => {}),
++            resolveAdapterPath: sinon.stub().returns('/adapter/index.js'),
++            getGitRootPath: sinon.stub().returns('/git/root')
++          }
++        },
++        './git': { default: sinon.spy() },
++        inquirer: {},
++        '../../common/util': {
++          findPackageRoot: sinon.stub().returns('/adapter'),
++          getParsedPackageJsonFromPath: sinon.stub().returns({ name: 'cz-fake', version: '1.0.0' })
++        }
++      }).default;
++    });
++
++    afterEach(() => {
++      logStub.restore();
++    });
++
++    it('passes runPreCommitHookFirst from the config', () => {
++      load()([], { cliPath: '/cli' }, { path: './adapter', runPreCommitHookFirst: true });
++      expect(commit.args[0][3].runPreCommitHookFirst).to.equal(true);
++    });
++
++    it('leaves the options as before when the config does not set it to true', () => {
++      for (const value of [undefined, false, 'true']) {
++        commit.resetHistory();
++        load()([], { cliPath: '/cli' }, { path: './adapter', runPreCommitHookFirst: value });
++        expect(commit.args[0][3]).to.not.have.property('runPreCommitHookFirst');
++      }
++    });
++
++    it('ignores it in --hook mode, where git already ran the hook', () => {
++      load(true)([], { cliPath: '/cli' }, { path: './adapter', runPreCommitHookFirst: true });
++      expect(commit.args[0][3]).to.not.have.property('runPreCommitHookFirst');
++    });
++  });
++});
+diff --git a/test/tests/index.js b/test/tests/index.js
+index 3bc8d8b8954790d5d9e603e036d98b0cca83dae5..493d07bf7c1e4481a616eb71e521026a21db64c5 100644
+--- a/test/tests/index.js
++++ b/test/tests/index.js
+@@ -5,6 +5,7 @@ import './cli';
+ import './commit';
+ import './commitizen-commit';
+ import './git';
++import './hook-first';
+ import './init';
+ import './init-unit';
+ import './parsers';
