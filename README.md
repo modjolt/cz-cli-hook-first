@@ -12,12 +12,12 @@ In [commitizen](https://github.com/commitizen/cz-cli) **v6.1.0**, an opt-in `run
 
 | System | This mod | How we know |
 |---|---|---|
-| macOS (Apple silicon) | Supported | No browser checks. Its checks passed on the maintainers' Mac (2026-12-13). |
+| macOS (Apple silicon) | Not yet verified | For someone else's code, ModJolt installs only with a plain lock-file command, and this mod records `HUSKY=0 pnpm install --frozen-lockfile --config.runtime-on-fail=warn`; being re-tested. |
 | Linux | Not yet verified | This mod's checks have not been run on Linux yet. |
 
 Build notes: Node.js 22. pnpm: on macOS use pnpm 10 or 11 (pnpm 12 cannot install isolated). Builds the app before its checks.
 
-Paste this into Claude Code on your Mac (on Linux this mod is not yet verified):
+**Not yet installable for others with 0.4.0-rc.2** (see the table above); we are re-testing it. The request is kept here for when it is:
 
 ```text
 Give me commitizen/cz-cli with this exact mod: https://github.com/modjolt/cz-cli-hook-first/tree/3395cdecd89916a32986fca95340e5d52e083802/hook-first and nothing else. If ModJolt is not installed, get it only from its official release https://github.com/modjolt/modjolt/releases/tag/v0.4.0-rc.2 and, before installing, verify the release and asset attestations with gh and check that the archive's SHA-256 is 09773da947a08d640c4d4aff7e0b2ada770cc4765cc15750557ea306b13207db. Use a fresh copy of the commitizen version the mod names. Show me what the mods change and stop for my own approval before any third-party code runs. Then open the working app. Stop if any verification fails.
