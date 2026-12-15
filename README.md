@@ -5,7 +5,7 @@
 
 **Official ModJolt mod.** Not endorsed by the commitizen project.
 
-**Not yet checked on a Mac.** cz-cli v6.1.0 requires Node.js ^22.23.5, ^24.22.3 or ^26.13.1; with an older Node, ModJolt stops before installing and names the range. The app runs on Linux. The checks ran in a Debian virtual machine, not on hardware.
+**Runs on macOS.** It also runs on Linux. The checks ran in a Debian virtual machine, not on hardware.
 
 ![Terminal: git cz stops with the pre-commit hook's lint error before asking any commit question](images/hook-fails-before-prompt.png)
 
@@ -19,7 +19,7 @@ In [commitizen](https://github.com/commitizen/cz-cli) **v6.1.0**, an opt-in `run
 /plugin install modjolt --marketplace modjolt/modjolt
 ```
 
-**2.** On Linux, paste. On a Mac it has not been checked yet.
+**2.** Paste:
 
 ```text
 Give me commitizen/cz-cli with this exact mod: https://github.com/modjolt/cz-cli-hook-first/tree/2df21563772fe6d6ac61163466e44df562779b52/hook-first and nothing else. Use ModJolt from its Claude Code plugin; if ModJolt is not installed, stop and ask me to run /plugin install modjolt --marketplace modjolt/modjolt first. Use a fresh copy of the cz-cli version the mod names. Show me what the mod changes and stop for my own approval before any third-party code runs. Then open the working app.
@@ -39,8 +39,8 @@ With `"runPreCommitHookFirst": true` in the commitizen config, `git cz` runs the
 
 | | Application runtime | Check record |
 |---|---|---|
-| macOS | Not yet checked: cz-cli v6.1.0 requires Node.js ^22.23.5, ^24.22.3 or ^26.13.1; with an older Node, ModJolt stops before installing and names the range. | Not recorded. |
-| Linux | The app runs on Linux. | 2026-12-13, Debian 13 virtual machine, not hardware. Code: commitizen v6.1.0, mod tree `2df21563772fe6d6ac61163466e44df562779b52`. Evidence: `images/hook-fails-before-prompt.png` in that tree. Checks: `hook-runs-first` and `stock-unchanged`. |
+| macOS | Native. | On a Mac, date not recorded, with ModJolt 0.4.0-rc.6. Code: commitizen v6.1.0, mod tree `2df21563772fe6d6ac61163466e44df562779b52`. Evidence: `images/hook-fails-before-prompt.png` in that tree. Checks: `hook-runs-first` and `stock-unchanged`. |
+| Linux | The app runs on Linux. | 2026-12-13, Debian 13 virtual machine, not hardware. Code: commitizen v6.1.0, mod tree `2df21563772fe6d6ac61163466e44df562779b52`. |
 
 Checked with Node.js 24. Node.js 24.22.3 or newer (or 22.23.5+, 26.13.1+): cz-cli requires it. Install: pnpm install --frozen-lockfile (ModJolt sets HUSKY=0 itself). pnpm: on macOS use pnpm 10 or 11 (pnpm 12 cannot install isolated). Builds the app before its checks.
 
