@@ -39,7 +39,7 @@ With `"runPreCommitHookFirst": true` in the commitizen config, `git cz` runs the
 
 | | Application runtime | Check record |
 |---|---|---|
-| macOS | Native. | On a Mac, date not recorded, with ModJolt 0.4.0-rc.6. Code: commitizen v6.1.0, mod tree `2df21563772fe6d6ac61163466e44df562779b52`. Evidence: `images/hook-fails-before-prompt.png` in that tree. Checks: `hook-runs-first` and `stock-unchanged`. |
+| macOS | Native. | 2026-12-15, on a Mac, with ModJolt 0.4.0-rc.6. Code: commitizen v6.1.0, mod tree `2df21563772fe6d6ac61163466e44df562779b52`. Evidence: `images/hook-fails-before-prompt.png` in that tree. Checks: `hook-runs-first` and `stock-unchanged`. |
 | Linux | The app runs on Linux. | 2026-12-13, Debian 13 virtual machine, not hardware. Code: commitizen v6.1.0, mod tree `2df21563772fe6d6ac61163466e44df562779b52`. |
 
 Checked with Node.js 24. Node.js 24.22.3 or newer (or 22.23.5+, 26.13.1+): cz-cli requires it. Install: pnpm install --frozen-lockfile (ModJolt sets HUSKY=0 itself). pnpm: on macOS use pnpm 10 or 11 (pnpm 12 cannot install isolated). Builds the app before its checks.
