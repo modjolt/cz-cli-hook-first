@@ -5,8 +5,6 @@
 
 **Official ModJolt mod.** Not endorsed by the commitizen project.
 
-**Runs on macOS.** It also runs on Linux. Checked on Debian, in a virtual machine.
-
 ![Terminal: git cz stops with the pre-commit hook's lint error before asking any commit question](images/hook-fails-before-prompt.png)
 
 In [commitizen](https://github.com/commitizen/cz-cli) **v6.1.0**, an opt-in `runPreCommitHookFirst` option, so a failing pre-commit hook stops `git cz` before you type your message.
@@ -14,6 +12,8 @@ In [commitizen](https://github.com/commitizen/cz-cli) **v6.1.0**, an opt-in `run
 **Asked for in** [cz-cli #604](https://github.com/commitizen/cz-cli/issues/604) ([our answer](https://github.com/commitizen/cz-cli/issues/604#issuecomment-7669333529)).
 
 ## Install
+
+**Runs on macOS.** It also runs on Linux. Checked on Debian, in a virtual machine.
 
 **1.** Once, in Claude Code:
 
