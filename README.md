@@ -11,6 +11,8 @@
 
 In [commitizen](https://github.com/commitizen/cz-cli) **v6.1.0**, an opt-in `runPreCommitHookFirst` option, so a failing pre-commit hook stops `git cz` before you type your message.
 
+**Asked for in** [cz-cli #604](https://github.com/commitizen/cz-cli/issues/604) ([our answer](https://github.com/commitizen/cz-cli/issues/604#issuecomment-7669333529)).
+
 ## Install
 
 **1.** Once, in Claude Code:
